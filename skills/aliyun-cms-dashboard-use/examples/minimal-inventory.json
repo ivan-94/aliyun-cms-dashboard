@@ -1,0 +1,25 @@
+{
+  "regionId": "cn-beijing",
+  "workspace": "example-workspace",
+  "slsProject": "example-sls-project",
+  "goal": "Example application dashboard",
+  "timeRange": "now-1h",
+  "sources": [
+    {
+      "name": "example_prometheus",
+      "kind": "prometheus",
+      "cmsPrometheusInstanceId": "example-prometheus-instance",
+      "datasourceUid": "prom-example",
+      "probeStatus": "verified"
+    }
+  ],
+  "probes": [
+    {
+      "source": "example_prometheus",
+      "query": "sum(rate(http_requests_total[5m]))",
+      "timeRange": "now-1h",
+      "decision": "keep",
+      "resultCount": 1
+    }
+  ]
+}

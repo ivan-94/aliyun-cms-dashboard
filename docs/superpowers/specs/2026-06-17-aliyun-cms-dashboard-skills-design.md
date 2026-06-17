@@ -33,9 +33,9 @@
 
 ### Key Decisions
 
-- 采用三个独立 DSL-backed Skill，而不是一个多 mode Skill。
-- 三个 Skill 共享 `skills/shared/` 下的 references、schema 和 scripts，避免复制通用事实。
-- `skills/shared/` 不作为可触发 Skill；只有三个 `SKILL.md` 负责激活和行为契约。
+- 采用一个套件入口 Skill 加三个执行子 Skill：`aliyun-cms-dashboard-use`、`setup`、`prepare`、`create-and-deploy`。
+- 通用资料集中放在可安装的 `aliyun-cms-dashboard-use` Skill 目录下，而不是不可安装的 `skills/shared/`。
+- 三个执行子 Skill 通过 sibling 路径引用 `aliyun-cms-dashboard-use` 中的 references、schema、script 和 examples，避免重复复制。
 - 初始只支持已验证的 SLS Dashboard 子集：`row`、`statpro`、`linepro`、`tablepro` 和 Prometheus `chartQueries`。
 - 真实云端写入必须显式授权；默认 dry-run 或只读检查。
 
@@ -47,8 +47,8 @@
 
 ### Open Questions / Risks
 
-- 是否需要把三个 Skill 发布为用户级 skills，还是只作为仓库内 skills 供后续手动安装。
-- 是否要随仓库提供 example fixture 和 smoke-test 脚本；本设计建议提供。
+- 安装时应把 `aliyun-cms-dashboard-use` 和需要的执行子 Skill 一起安装，否则子 Skill 会缺公共资源。
+- 是否要把四个 Skill 发布为用户级 skills，还是只作为仓库内 skills 供后续手动安装。
 - 阿里云 CLI 和 CMS2 命令参数可能随版本变化；Skill 必须要求 Agent 先跑 `help` 或 `commands` 确认当前接口。
 
 ## Goal
@@ -59,7 +59,7 @@
 setup -> prepare -> create-and-deploy
 ```
 
-每个阶段都应能被 Agent 独立触发，也能通过产物顺序串联。
+`aliyun-cms-dashboard-use` 是推荐入口，负责解释和路由三段式工作流；三个执行子 Skill 也可以被直接触发。
 
 ## Non-Goals
 
@@ -67,19 +67,14 @@ setup -> prepare -> create-and-deploy
 - 不实现完整 Grafana 到 SLS Dashboard 的通用转换器。
 - 不依赖浏览器 Cookie 或控制台内部接口作为主路径。
 - 不在未授权时创建、更新或删除云上 dashboard。
-- 不把 shared references 写成可触发 Skill。
+- 不使用不可安装的 `skills/shared/` 目录。
 
 ## Target Layout
 
 ```text
 skills/
-  aliyun-cms-dashboard-setup/
+  aliyun-cms-dashboard-use/
     SKILL.md
-  aliyun-cms-dashboard-prepare/
-    SKILL.md
-  aliyun-cms-dashboard-create-and-deploy/
-    SKILL.md
-  shared/
     references/
       workflow-model.md
       cli-and-openapi-inventory.md
@@ -92,9 +87,31 @@ skills/
     examples/
       minimal-inventory.json
       minimal-sls-dashboard.json
+  aliyun-cms-dashboard-setup/
+    SKILL.md
+  aliyun-cms-dashboard-prepare/
+    SKILL.md
+  aliyun-cms-dashboard-create-and-deploy/
+    SKILL.md
 ```
 
-`skills/shared/` 是资料库，不包含 `SKILL.md`。
+`aliyun-cms-dashboard-use` 是公共资源安装单元。安装执行子 Skill 时应同时安装它。
+
+## Skill: aliyun-cms-dashboard-use
+
+Purpose: 作为套件入口，说明 `setup -> prepare -> create-and-deploy` 的串联方式，并承载公共 references、schema、validator 和 examples。
+
+Activation examples:
+
+- 用户要求用整套阿里云 CMS Dashboard Skills 从零创建或维护看板。
+- 用户要求了解三个子 Skill 如何串联。
+- 用户需要公共 CLI/OpenAPI、SLS Dashboard JSON 模型或校验资料。
+
+Outputs:
+
+- `workflow_route`: 推荐的子 Skill 顺序。
+- `handoff_context`: 传给下一步的输入和阻塞项。
+- `common_reference_summary`: 公共资料说明。
 
 ## Skill: aliyun-cms-dashboard-setup
 
@@ -207,7 +224,7 @@ Outputs:
 
 Workflow:
 
-1. 读取 inventory 和 shared JSON model。
+1. 读取 inventory 和 `aliyun-cms-dashboard-use` 中的 JSON model。
 2. 生成 SLS Dashboard JSON；若输入是 Grafana JSON，只转换受支持子集。
 3. 执行本地 JSON/schema/语义校验。
 4. 未授权时输出 dry-run 包并停止云端写入。
@@ -222,7 +239,9 @@ Safety:
 - 删除 dashboard 需要额外明确授权，不能由 update 流程隐式触发。
 - 不读取浏览器 Cookie，不依赖控制台内部接口作为主路径。
 
-## Shared References
+## Common References
+
+以下 reference 放在 `aliyun-cms-dashboard-use/references/`，供入口 Skill 和三个子 Skill 使用。
 
 ### workflow-model.md
 
@@ -283,11 +302,11 @@ generate
 
 失败分类包括 schema 不支持、source id 不存在、PromQL 无数据、权限不足、云端读回结构不一致。
 
-## Shared Scripts And Schemas
+## Common Scripts And Schemas
 
-`shared/schemas/sls-dashboard-subset.schema.json` 从已验证的 schema 初版复制而来。它是项目支持子集，不是 SLS 全量 schema。
+`aliyun-cms-dashboard-use/schemas/sls-dashboard-subset.schema.json` 从已验证的 schema 初版复制而来。它是项目支持子集，不是 SLS 全量 schema。
 
-`shared/scripts/validate_sls_dashboard.py` 从已验证脚本复制而来。它不依赖第三方库，检查：
+`aliyun-cms-dashboard-use/scripts/validate_sls_dashboard.py` 从已验证脚本复制而来。它不依赖第三方库，检查：
 
 - 必填字段。
 - unknown keys。
@@ -297,7 +316,7 @@ generate
 - 24 列 grid 越界和重叠。
 - chart title 重复。
 
-`shared/examples/minimal-sls-dashboard.json` 应作为脚本 fixture，确保 validator 有稳定样本。
+`aliyun-cms-dashboard-use/examples/minimal-sls-dashboard.json` 应作为脚本 fixture，确保 validator 有稳定样本。
 
 ## Mechanical Validation
 
@@ -309,39 +328,40 @@ python3 /Users/ivan/.agents/skills/create-dsl-skills/scripts/validate_contract.p
   --examples
 ```
 
-共享 dashboard validator 写入后运行：
+dashboard validator 写入后运行：
 
 ```bash
-python3 skills/shared/scripts/validate_sls_dashboard.py \
-  skills/shared/examples/minimal-sls-dashboard.json
+python3 skills/aliyun-cms-dashboard-use/scripts/validate_sls_dashboard.py \
+  skills/aliyun-cms-dashboard-use/examples/minimal-sls-dashboard.json
 ```
 
 如果存在 `uvx`，可选运行 JSON Schema 校验：
 
 ```bash
 uvx --from check-jsonschema check-jsonschema \
-  --schemafile skills/shared/schemas/sls-dashboard-subset.schema.json \
-  skills/shared/examples/minimal-sls-dashboard.json
+  --schemafile skills/aliyun-cms-dashboard-use/schemas/sls-dashboard-subset.schema.json \
+  skills/aliyun-cms-dashboard-use/examples/minimal-sls-dashboard.json
 ```
 
 ## Implementation Plan Shape
 
 后续实现应分成小步：
 
-1. 创建 shared references、schema、script、example fixture。
+1. 创建 `aliyun-cms-dashboard-use` 的公共 references、schema、script、examples 和 `SKILL.md`。
 2. 创建 `aliyun-cms-dashboard-setup/SKILL.md` 并机械校验。
 3. 创建 `aliyun-cms-dashboard-prepare/SKILL.md` 并机械校验。
 4. 创建 `aliyun-cms-dashboard-create-and-deploy/SKILL.md` 并机械校验。
-5. 跑 shared validator fixture。
-6. 做语义自检：frontmatter 是否比 activate_when 更宽、三者是否重复定义行为、shared 是否误含触发流程。
+5. 跑 `aliyun-cms-dashboard-use` validator fixture。
+6. 做语义自检：frontmatter 是否比 activate_when 更宽、四个 Skill 是否重复定义行为、是否存在 `skills/shared` 依赖。
 
 ## Acceptance Criteria
 
-- 三个 Skill 都是 DSL-backed `SKILL.md`。
-- 三个 Skill 都位于目标项目 `skills/` 目录下。
+- 四个 Skill 都是 DSL-backed `SKILL.md`。
+- 四个 Skill 都位于目标项目 `skills/` 目录下。
+- 公共资料只在 `aliyun-cms-dashboard-use` 中维护一份。
 - 每个 Skill 的 frontmatter description 能独立触发正确场景。
 - 每个 Skill 的 contract 只使用 `contract.pyi` 中存在的 DSL API。
 - 三个 Skill 的输入输出能通过文件产物衔接。
-- shared references 只承载事实和方法，不定义触发行为。
-- shared validator 能通过 minimal fixture。
+- 安装执行子 Skill 时，需同时安装 `aliyun-cms-dashboard-use`，其公共资源路径在仓库内可解析。
+- `aliyun-cms-dashboard-use` validator 能通过 minimal fixture。
 - 真实云端写入路径有明确授权 gate。
