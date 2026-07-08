@@ -38,7 +38,7 @@ npx skills add ivan-94/aliyun-cms-dashboard --list --full-depth
 
 | Skill | 用途 |
 | --- | --- |
-| `aliyun-cms-dashboard-use` | 套件入口。说明完整工作流，并保存公共 references、schemas、examples 和 validators。 |
+| `aliyun-cms-dashboard-use` | 套件入口。说明完整工作流，并保存公共 references、examples 和 validator。 |
 | `aliyun-cms-dashboard-setup` | 检查本地 CLI、凭证、region、workspace 可见性和只读 smoke test。 |
 | `aliyun-cms-dashboard-prepare` | 发现 workspace、SLS project、Prometheus source、metric、label、series 和 probe 结果。 |
 | `aliyun-cms-dashboard-create-and-deploy` | 生成、校验、部署、读回和修复 SLS Dashboard JSON。 |
@@ -94,18 +94,10 @@ setup_report
 
 ## 校验 Dashboard JSON
 
-仓库内提供了一个 SLS Dashboard JSON 子集校验器：
+仓库内提供了一个 SLS Dashboard JSON 子集 lint 工具。它不是阿里云官方 schema；`ERROR` 应阻塞生成看板写入，`WARN` 需要人工或读回结果复核：
 
 ```bash
 python3 skills/aliyun-cms-dashboard-use/scripts/validate_sls_dashboard.py \
-  skills/aliyun-cms-dashboard-use/examples/minimal-sls-dashboard.json
-```
-
-也可以使用 JSON Schema 子集做校验：
-
-```bash
-uvx --from check-jsonschema check-jsonschema \
-  --schemafile skills/aliyun-cms-dashboard-use/schemas/sls-dashboard-subset.schema.json \
   skills/aliyun-cms-dashboard-use/examples/minimal-sls-dashboard.json
 ```
 
@@ -126,14 +118,13 @@ skills/
     SKILL.md
     examples/
     references/
-    schemas/
     scripts/
   aliyun-cms-dashboard-setup/
   aliyun-cms-dashboard-prepare/
   aliyun-cms-dashboard-create-and-deploy/
 ```
 
-公共工作流说明、schema、示例和校验脚本都放在 `aliyun-cms-dashboard-use` 中。这样子 skills 可以保持自包含，同时避免不可安装的共享目录。
+公共工作流说明、chart shape registry、示例和校验脚本都放在 `aliyun-cms-dashboard-use` 中。这样子 skills 可以保持自包含，同时避免不可安装的共享目录。
 
 ## License
 

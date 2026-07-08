@@ -11,12 +11,6 @@
       "display": {
         "displayName": "",
         "height": 1,
-        "options": {
-          "basicOptions": {
-            "displayName": "Overview"
-          }
-        },
-        "panels": [],
         "width": 24,
         "xPos": 0,
         "yPos": 0
@@ -37,12 +31,6 @@
       "display": {
         "displayName": "Request Rate",
         "height": 6,
-        "options": {
-          "basicOptions": {
-            "displayName": "Request Rate"
-          }
-        },
-        "panels": [],
         "width": 12,
         "xPos": 0,
         "yPos": 1

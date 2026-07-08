@@ -8,7 +8,7 @@ from skill_contract import *
 
 skill(
     name="aliyun-cms-dashboard-use",
-    purpose="作为阿里云 CMS 2.0/SLS Dashboard Skill 套件入口，说明 setup、prepare、create-and-deploy 的串联方式，并承载公共 references、schema、validator 和 examples。",
+    purpose="作为阿里云 CMS 2.0/SLS Dashboard Skill 套件入口，说明 setup、prepare、create-and-deploy 的串联方式，并承载公共 references、chart shape registry、validator 和 examples。",
 )
 
 activate_when([
@@ -43,7 +43,7 @@ outputs(
         output("handoff_context", type=Text, description="传给下一个子 Skill 的上下文、文件、命令或阻塞项。"),
     ],
     optional=[
-        output("common_reference_summary", type=Text, description="公共 references、schema、validator 或 examples 的使用说明。"),
+        output("common_reference_summary", type=Text, description="公共 references、chart shape registry、validator 或 examples 的使用说明。"),
     ],
 )
 
@@ -51,8 +51,8 @@ resources(
     scripts=[
         script(
             "scripts/validate_sls_dashboard.py",
-            when="create-and-deploy 或人工流程需要校验 SLS Dashboard JSON 时",
-            interface="python3 scripts/validate_sls_dashboard.py <dashboard.json>",
+            when="create-and-deploy 或人工流程需要对 SLS Dashboard JSON 做本地 lint 时",
+            interface="python3 scripts/validate_sls_dashboard.py [--mode generated|readback] <dashboard.json>",
             run_help_first=True,
             black_box=True,
             requires=["python3"],
@@ -63,12 +63,14 @@ resources(
         reference("references/workflow-model.md", when="解释套件阶段和产物交接时", read_strategy="on_demand"),
         reference("references/cli-and-openapi-inventory.md", when="解释 CLI/OpenAPI 发现路径时", read_strategy="on_demand"),
         reference("references/sls-dashboard-json-model.md", when="解释 SLS Dashboard JSON 子集时", read_strategy="on_demand"),
+        reference("references/chart-shape-registry.json", when="需要机器可读 chart ref、API type、display key 和 query placeholder 外形时", read_strategy="on_demand"),
+        reference("references/index.md", when="选择或实现具体 SLS 统计图表类型时", read_strategy="on_demand"),
         reference("references/validation-and-feedback-loop.md", when="解释本地校验、部署、读回和修复循环时", read_strategy="on_demand"),
     ],
     assets=[
-        asset("schemas/sls-dashboard-subset.schema.json", when="需要 JSON Schema 子集时"),
+        asset("references/chart-shape-registry.json", when="需要生成器、validator 或下游 Agent 消费的图表外形 registry 时"),
         asset("examples/minimal-inventory.json", when="需要 inventory 示例时"),
-        asset("examples/minimal-sls-dashboard.json", when="需要 dashboard 示例或 validator fixture 时"),
+        asset("examples/minimal-sls-dashboard.json", when="需要 Prometheus dashboard 示例或 validator fixture 时"),
     ],
 )
 
@@ -130,8 +132,8 @@ workflow([
             "aliyun-cms-dashboard-create-and-deploy",
             how="根据 inventory 和 dashboard_goal 生成 SLS Dashboard JSON；没有 write_authorization 时 dry-run，有明确授权时 deploy 并读回检查",
             mode="delegate",
-            expect="dashboard_json, validation report, deploy/read-back evidence when authorized",
-            on_failure="返回 validation 或 deployment 阻塞原因",
+            expect="dashboard_json, lint report, deploy/read-back evidence when authorized",
+            on_failure="返回 lint 或 deployment 阻塞原因",
         )}。
         """,
         when="需要生成、校验、部署或修复 dashboard",
@@ -143,7 +145,7 @@ workflow([
 quality_bar(
     must=[
         "清楚说明 setup、prepare、create-and-deploy 的顺序、输入输出和跳过条件。",
-        "公共 references、schema、script 和 examples 只在本 Skill 目录内维护一份。",
+        "公共 references、chart shape registry、script 和 examples 只在本 Skill 目录内维护一份。",
         "路由到真实写入路径前必须确认 write_authorization 由 create-and-deploy 处理。",
         "不打印或要求用户粘贴 AccessKey Secret、token 或 Cookie。",
         "不把本 Skill 当成直接写云端的执行器；真实写入由 create-and-deploy 完成。",
@@ -167,7 +169,7 @@ examples([
     ),
     example(
         user="我已经有 inventory 了，帮我生成 dashboard JSON 但不要部署",
-        expected_behavior="直接路由到 aliyun-cms-dashboard-create-and-deploy dry_run，并提示使用本 Skill 中的 schema/validator 进行本地校验。",
+        expected_behavior="直接路由到 aliyun-cms-dashboard-create-and-deploy dry_run，并提示使用本 Skill 中的 validator 进行本地 lint；validator 不是官方 schema。",
         output="handoff_context",
     ),
 ])

@@ -32,18 +32,3 @@ The repository artifacts are the source of truth:
 - read-back dashboard for deployed-state evidence
 
 The cloud dashboard is a deployed artifact, not the source of truth. If a dashboard is changed manually in the console, read it back and decide whether to update the repository source, regenerate, or overwrite the cloud copy.
-
-## Source Manifest Expectations
-
-Persistent reports should include:
-
-- original user goal
-- region, workspace, SLS project, and dashboardName
-- CLI/OpenAPI commands used
-- source IDs and datasource mappings
-- query probes and time ranges
-- generated dashboard JSON path
-- deployment and read-back evidence
-- unresolved risks and next action
-
-Never summarize a source without preserving a path, URL, command, or reproducible query that lets the next agent re-read it.

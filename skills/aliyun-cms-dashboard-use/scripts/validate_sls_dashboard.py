@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Validate the supported SLS dashboard JSON subset."""
+"""Lint common SLS dashboard JSON shapes used by this skill suite.
+
+This is not an official Alibaba Cloud SLS Dashboard schema. It intentionally
+checks a practical subset and reports unknown-but-plausible fields as warnings
+instead of treating them as proof that a dashboard is invalid.
+"""
 
 from __future__ import annotations
 
@@ -11,63 +16,136 @@ from pathlib import Path
 from typing import Any
 
 
-ALLOWED_DASHBOARD_KEYS = {"dashboardName", "displayName", "description", "attribute", "charts"}
-ALLOWED_CHART_KEYS = {"action", "display", "search", "title", "type"}
-ALLOWED_CHART_TYPES = {"row", "statpro", "linepro", "tablepro"}
-ALLOWED_DISPLAY_KEYS = {
-    "displayName",
-    "fieldConfig",
+REGISTRY_PATH = Path(__file__).resolve().parents[1] / "references" / "chart-shape-registry.json"
+
+
+def load_chart_shape_registry() -> dict[str, Any]:
+    with REGISTRY_PATH.open(encoding="utf-8") as file:
+        return json.load(file)
+
+
+CHART_SHAPE_REGISTRY = load_chart_shape_registry()
+KNOWN_DASHBOARD_KEYS = {"dashboardName", "displayName", "description", "attribute", "charts"}
+REQUIRED_CHART_KEYS = {"display", "search", "title", "type"}
+KNOWN_CHART_KEYS = REQUIRED_CHART_KEYS | {"action"}
+OBSERVED_CHART_TYPES = {"row": "row section"}
+OBSERVED_CHART_TYPES.update(
+    {chart["apiType"]: chart["chartRef"] for chart in CHART_SHAPE_REGISTRY.get("charts", [])}
+)
+QUERY_REQUIRED_CHART_TYPES = set(OBSERVED_CHART_TYPES) - {"row"}
+COMMON_DISPLAY_KEYS = {
     "height",
-    "options",
-    "panels",
     "width",
     "xPos",
     "yPos",
 }
-ALLOWED_SEARCH_KEYS = {"chartQueries", "end", "logstore", "query", "start", "topic"}
-ALLOWED_QUERY_KEYS = {
+for chart in CHART_SHAPE_REGISTRY.get("charts", []):
+    COMMON_DISPLAY_KEYS.update(chart.get("displayKeys", []))
+COMMON_SEARCH_KEYS = {
+    "chartQueries",
+    "dataSourceType",
+    "end",
+    "interval",
+    "isInheritFilter",
+    "logstore",
+    "query",
+    "start",
+    "timeSpanType",
+    "topic",
+    "transformations",
+}
+COMMON_QUERY_KEYS = {
+    "cacheDurationSeconds",
     "clusterId",
+    "dataSourceType",
     "datasource",
+    "displayName",
+    "editorMode",
+    "exemplar",
     "expr",
+    "fields",
     "format",
+    "hide",
     "instant",
+    "interval",
     "legendFormat",
+    "logstore",
+    "method",
+    "name",
+    "project",
+    "query",
+    "queryParams",
+    "queryType",
     "range",
     "refId",
     "regionId",
+    "tokenQuery",
+    "type",
+    "urlPath",
 }
 ALLOWED_FORMATS = {"table", "time_series"}
+SLS_DATASOURCE_TYPES = {"metricstore", "logstore"}
+BUILTIN_DATASOURCE_TYPES = {"builtin"}
 ID_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]*[A-Za-z0-9]$")
+CHART_TITLE_RE = re.compile(r"^[a-z0-9][a-z0-9_-]*[a-z0-9]$")
 
 
 class Validation:
-    def __init__(self) -> None:
+    def __init__(self, *, mode: str) -> None:
+        self.mode = mode
         self.errors: list[str] = []
+        self.warnings: list[str] = []
 
     def add(self, path: str, message: str) -> None:
         self.errors.append(f"{path}: {message}")
+
+    def warn(self, path: str, message: str) -> None:
+        self.warnings.append(f"{path}: {message}")
 
     def require_keys(self, obj: dict[str, Any], keys: set[str], path: str) -> None:
         for key in sorted(keys - obj.keys()):
             self.add(path, f"missing required key {key!r}")
 
-    def allow_only_keys(self, obj: dict[str, Any], keys: set[str], path: str) -> None:
+    def warn_unknown_keys(self, obj: dict[str, Any], keys: set[str], path: str) -> None:
         for key in sorted(obj.keys() - keys):
-            self.add(path, f"unknown key {key!r}")
+            self.warn(path, f"unknown key {key!r}")
 
 
 def is_int(value: Any) -> bool:
     return isinstance(value, int) and not isinstance(value, bool)
 
 
-def validate_id(value: Any, path: str, state: Validation, *, max_len: int) -> None:
+def validate_id(value: Any, path: str, state: Validation, *, max_len: int, strict: bool = True) -> None:
+    report = state.add if strict else state.warn
     if not isinstance(value, str):
-        state.add(path, "must be a string")
+        report(path, "must be a string")
         return
     if not (2 <= len(value) <= max_len):
-        state.add(path, f"length must be in [2, {max_len}]")
+        report(path, f"length must be in [2, {max_len}]")
     if not ID_RE.match(value):
-        state.add(path, "must contain only letters, digits, hyphen, or underscore, and start/end with alnum")
+        report(path, "should contain only letters, digits, hyphen, or underscore, and start/end with alnum")
+
+
+def is_non_empty_string(value: Any) -> bool:
+    return isinstance(value, str) and bool(value.strip())
+
+
+def validate_chart_title(value: str, path: str, state: Validation) -> None:
+    if not (2 <= len(value) <= 64):
+        state.add(path, "length must be in [2, 64]")
+    if not CHART_TITLE_RE.match(value):
+        state.add(
+            path,
+            "must contain only lowercase letters, digits, hyphen, or underscore, and start/end with alnum",
+        )
+
+
+def is_string_or_number(value: Any) -> bool:
+    return isinstance(value, (int, float, str)) and not isinstance(value, bool)
+
+
+def looks_like_chart_fragment(data: dict[str, Any]) -> bool:
+    return "charts" not in data and REQUIRED_CHART_KEYS.issubset(data.keys())
 
 
 def validate_dashboard(data: Any, state: Validation) -> None:
@@ -75,8 +153,13 @@ def validate_dashboard(data: Any, state: Validation) -> None:
         state.add("$", "must be an object")
         return
 
+    if looks_like_chart_fragment(data):
+        state.warn("$", "input looks like a single chart fragment; validating chart shape only")
+        validate_chart(data, "$", state, set(), {})
+        return
+
     state.require_keys(data, {"dashboardName", "displayName", "charts"}, "$")
-    state.allow_only_keys(data, ALLOWED_DASHBOARD_KEYS, "$")
+    state.warn_unknown_keys(data, KNOWN_DASHBOARD_KEYS, "$")
 
     if "dashboardName" in data:
         validate_id(data["dashboardName"], "$.dashboardName", state, max_len=128)
@@ -89,12 +172,6 @@ def validate_dashboard(data: Any, state: Validation) -> None:
     if attribute is not None:
         if not isinstance(attribute, dict):
             state.add("$.attribute", "must be an object")
-        else:
-            for key, value in attribute.items():
-                if not isinstance(key, str):
-                    state.add("$.attribute", "keys must be strings")
-                if not isinstance(value, str):
-                    state.add(f"$.attribute.{key}", "values must be strings")
 
     charts = data.get("charts")
     if not isinstance(charts, list) or not charts:
@@ -118,21 +195,34 @@ def validate_chart(
         state.add(path, "must be an object")
         return
 
-    state.require_keys(chart, {"action", "display", "search", "title", "type"}, path)
-    state.allow_only_keys(chart, ALLOWED_CHART_KEYS, path)
+    state.require_keys(chart, REQUIRED_CHART_KEYS, path)
+    state.warn_unknown_keys(chart, KNOWN_CHART_KEYS, path)
 
     title = chart.get("title")
     if title in seen_titles:
         state.add(f"{path}.title", f"duplicate chart title {title!r}")
     if isinstance(title, str):
         seen_titles.add(title)
-    validate_id(title, f"{path}.title", state, max_len=64)
+    if not is_non_empty_string(title):
+        state.add(f"{path}.title", "must be a non-empty string")
+    else:
+        validate_chart_title(title, f"{path}.title", state)
 
     chart_type = chart.get("type")
-    if chart_type not in ALLOWED_CHART_TYPES:
-        state.add(f"{path}.type", f"must be one of {sorted(ALLOWED_CHART_TYPES)}")
+    if not isinstance(chart_type, str):
+        state.add(f"{path}.type", f"must be one of observed types {sorted(OBSERVED_CHART_TYPES)}")
+    elif chart_type not in OBSERVED_CHART_TYPES:
+        message = (
+            f"unsupported or unobserved chart type {chart_type!r}; observed types are "
+            f"{sorted(OBSERVED_CHART_TYPES)}. Do not generate this type until a GetDashboard "
+            "read-back confirms the API type and references/chart-shape-registry.json lists it"
+        )
+        if state.mode == "readback":
+            state.warn(f"{path}.type", message)
+        else:
+            state.add(f"{path}.type", f"{message}; use --mode readback for exploratory read-back linting")
 
-    if not isinstance(chart.get("action"), dict):
+    if "action" in chart and not isinstance(chart.get("action"), dict):
         state.add(f"{path}.action", "must be an object")
 
     display = chart.get("display")
@@ -147,8 +237,8 @@ def validate_display(display: Any, path: str, state: Validation) -> bool:
         state.add(path, "must be an object")
         return False
 
-    state.require_keys(display, {"height", "options", "width", "xPos", "yPos"}, path)
-    state.allow_only_keys(display, ALLOWED_DISPLAY_KEYS, path)
+    state.require_keys(display, {"height", "width", "xPos", "yPos"}, path)
+    state.warn_unknown_keys(display, COMMON_DISPLAY_KEYS, path)
 
     for key in ("height", "width", "xPos", "yPos"):
         if key in display and not is_int(display[key]):
@@ -171,12 +261,6 @@ def validate_display(display: Any, path: str, state: Validation) -> bool:
 
     if "displayName" in display and not isinstance(display["displayName"], str):
         state.add(f"{path}.displayName", "must be a string")
-    if "fieldConfig" in display and not isinstance(display["fieldConfig"], dict):
-        state.add(f"{path}.fieldConfig", "must be an object")
-    if "options" in display and not isinstance(display["options"], dict):
-        state.add(f"{path}.options", "must be an object")
-    if "panels" in display and not isinstance(display["panels"], list):
-        state.add(f"{path}.panels", "must be an array")
 
     return all(is_int(display.get(key)) for key in ("height", "width", "xPos", "yPos"))
 
@@ -206,12 +290,19 @@ def validate_search(search: Any, chart_type: Any, path: str, state: Validation) 
         state.add(path, "must be an object")
         return
 
-    state.require_keys(search, {"chartQueries", "end", "logstore", "query", "start", "topic"}, path)
-    state.allow_only_keys(search, ALLOWED_SEARCH_KEYS, path)
+    state.require_keys(search, {"chartQueries"}, path)
+    state.warn_unknown_keys(search, COMMON_SEARCH_KEYS, path)
 
-    for key in ("end", "logstore", "query", "start", "topic"):
+    for key in ("dataSourceType", "interval", "logstore", "query", "timeSpanType", "topic"):
         if key in search and not isinstance(search[key], str):
             state.add(f"{path}.{key}", "must be a string")
+    for key in ("end", "start"):
+        if key in search and not is_string_or_number(search[key]):
+            state.add(f"{path}.{key}", "must be a string or number")
+    if "isInheritFilter" in search and not isinstance(search["isInheritFilter"], bool):
+        state.add(f"{path}.isInheritFilter", "must be a boolean")
+    if "transformations" in search and not isinstance(search["transformations"], list):
+        state.add(f"{path}.transformations", "must be an array")
 
     chart_queries = search.get("chartQueries")
     if not isinstance(chart_queries, list):
@@ -220,7 +311,7 @@ def validate_search(search: Any, chart_type: Any, path: str, state: Validation) 
 
     if chart_type == "row" and chart_queries:
         state.add(f"{path}.chartQueries", "row charts must not contain queries")
-    if chart_type in {"statpro", "linepro", "tablepro"} and not chart_queries:
+    if isinstance(chart_type, str) and chart_type in QUERY_REQUIRED_CHART_TYPES and not chart_queries:
         state.add(f"{path}.chartQueries", f"{chart_type} charts must contain at least one query")
 
     for index, query in enumerate(chart_queries):
@@ -232,49 +323,166 @@ def validate_query(query: Any, path: str, state: Validation) -> None:
         state.add(path, "must be an object")
         return
 
-    state.require_keys(query, {"clusterId", "datasource", "expr", "refId", "regionId"}, path)
-    state.allow_only_keys(query, ALLOWED_QUERY_KEYS, path)
+    state.require_keys(query, {"datasource"}, path)
+    if not any(is_non_empty_string(query.get(key)) for key in ("refId", "name")):
+        state.add(path, "must include a non-empty refId or name")
+    state.warn_unknown_keys(query, COMMON_QUERY_KEYS, path)
 
-    for key in ("clusterId", "expr", "refId", "regionId"):
-        if key in query and (not isinstance(query[key], str) or not query[key]):
-            state.add(f"{path}.{key}", "must be a non-empty string")
-    if "format" in query and query["format"] not in ALLOWED_FORMATS:
+    for key in (
+        "clusterId",
+        "dataSourceType",
+        "displayName",
+        "editorMode",
+        "expr",
+        "format",
+        "interval",
+        "legendFormat",
+        "logstore",
+        "method",
+        "name",
+        "project",
+        "query",
+        "queryParams",
+        "queryType",
+        "refId",
+        "regionId",
+        "tokenQuery",
+        "type",
+        "urlPath",
+    ):
+        if key in query and not isinstance(query[key], str):
+            state.add(f"{path}.{key}", "must be a string")
+    if "refId" in query and not is_non_empty_string(query["refId"]):
+        state.add(f"{path}.refId", "must be a non-empty string")
+    if "format" in query and query["format"] and query["format"] not in ALLOWED_FORMATS:
         state.add(f"{path}.format", f"must be one of {sorted(ALLOWED_FORMATS)}")
-    for key in ("instant", "range"):
+    for key in ("exemplar", "hide", "instant", "range"):
         if key in query and not isinstance(query[key], bool):
             state.add(f"{path}.{key}", "must be a boolean")
-    if "legendFormat" in query and not isinstance(query["legendFormat"], str):
-        state.add(f"{path}.legendFormat", "must be a string")
+    if "cacheDurationSeconds" in query and not is_int(query["cacheDurationSeconds"]):
+        state.add(f"{path}.cacheDurationSeconds", "must be an integer")
+    if "fields" in query and not isinstance(query["fields"], list):
+        state.add(f"{path}.fields", "must be an array")
 
     datasource = query.get("datasource")
-    if not isinstance(datasource, dict):
-        state.add(f"{path}.datasource", "must be an object")
+    datasource_type = validate_datasource(datasource, f"{path}.datasource", state)
+    if not datasource_type:
         return
-    for key in sorted(datasource.keys() - {"type", "uid"}):
-        state.add(f"{path}.datasource", f"unknown key {key!r}")
-    if datasource.get("type") != "prometheus":
-        state.add(f"{path}.datasource.type", "must be 'prometheus'")
-    if not isinstance(datasource.get("uid"), str) or not datasource.get("uid"):
-        state.add(f"{path}.datasource.uid", "must be a non-empty string")
 
+    if datasource_type == "prometheus":
+        validate_prometheus_query(query, path, state)
+    elif datasource_type in BUILTIN_DATASOURCE_TYPES:
+        validate_builtin_query(query, path, state)
+    elif datasource_type in SLS_DATASOURCE_TYPES:
+        validate_sls_query(query, datasource_type, path, state)
+    else:
+        state.add(
+            f"{path}.datasource.type",
+            (
+                f"unsupported datasource type {datasource_type!r}; expected prometheus, "
+                "metricstore, logstore, or builtin"
+            ),
+        )
+
+
+def validate_datasource(datasource: Any, path: str, state: Validation) -> str | None:
+    if isinstance(datasource, str):
+        if not datasource:
+            state.add(path, "must be a non-empty string or object")
+            return None
+        return datasource
+
+    if not isinstance(datasource, dict):
+        state.add(path, "must be a string or object")
+        return None
+
+    state.warn_unknown_keys(datasource, {"subType", "type", "uid"}, path)
+    datasource_type = datasource.get("type")
+    if not is_non_empty_string(datasource_type):
+        state.add(f"{path}.type", "must be a non-empty string")
+        return None
+    if "uid" in datasource and not is_non_empty_string(datasource["uid"]):
+        state.add(f"{path}.uid", "must be a non-empty string")
+    return datasource_type
+
+
+def validate_prometheus_query(query: dict[str, Any], path: str, state: Validation) -> None:
+    state.require_keys(query, {"clusterId", "expr", "regionId"}, path)
+    for key in ("clusterId", "expr", "regionId"):
+        if key in query and not is_non_empty_string(query[key]):
+            state.add(f"{path}.{key}", "must be a non-empty string")
+
+    datasource = query.get("datasource")
+    if not isinstance(datasource, dict) or not is_non_empty_string(datasource.get("uid")):
+        state.add(f"{path}.datasource.uid", "must be a non-empty string for prometheus queries")
+
+
+def validate_builtin_query(query: dict[str, Any], path: str, state: Validation) -> None:
+    for key in ("name", "type"):
+        if not is_non_empty_string(query.get(key)):
+            state.add(f"{path}.{key}", "must be a non-empty string for builtin sample queries")
+
+
+def validate_sls_query(query: dict[str, Any], datasource_type: str, path: str, state: Validation) -> None:
+    if is_console_placeholder_sls_query(query, datasource_type):
+        state.warn(
+            path,
+            (
+                "looks like a console placeholder SLS query; it is accepted by Dashboard API "
+                "but should be replaced with project/logstore/query when the panel must show real data"
+            ),
+        )
+        return
+
+    for key in ("project", "logstore"):
+        if not is_non_empty_string(query.get(key)):
+            state.add(f"{path}.{key}", f"must be a non-empty string for {datasource_type} queries")
+
+    has_query_text = any(is_non_empty_string(query.get(key)) for key in ("query", "tokenQuery", "expr"))
+    if not has_query_text:
+        state.add(f"{path}.query", f"{datasource_type} queries must include query, tokenQuery, or expr")
+
+
+def is_console_placeholder_sls_query(query: dict[str, Any], datasource_type: str) -> bool:
+    return (
+        datasource_type == "logstore"
+        and is_non_empty_string(query.get("name"))
+        and "project" not in query
+        and "logstore" not in query
+        and "refId" not in query
+        and not any(is_non_empty_string(query.get(key)) for key in ("query", "tokenQuery", "expr"))
+    )
 
 def main() -> int:
     parser = argparse.ArgumentParser()
+    parser.add_argument(
+        "--mode",
+        choices=("generated", "readback"),
+        default="generated",
+        help=(
+            "generated blocks unobserved chart types for write paths; readback warns on "
+            "unknown chart types while inspecting existing cloud dashboard JSON"
+        ),
+    )
     parser.add_argument("dashboard_json", type=Path)
     args = parser.parse_args()
 
     with args.dashboard_json.open() as file:
         data = json.load(file)
 
-    state = Validation()
+    state = Validation(mode=args.mode)
     validate_dashboard(data, state)
+
+    for warning in state.warnings:
+        print(f"WARN: {warning}", file=sys.stderr)
 
     if state.errors:
         for error in state.errors:
-            print(error, file=sys.stderr)
+            print(f"ERROR: {error}", file=sys.stderr)
         return 1
 
-    print(f"OK: {args.dashboard_json}")
+    suffix = f" warnings={len(state.warnings)}" if state.warnings else ""
+    print(f"OK: {args.dashboard_json}{suffix}")
     return 0
 
 

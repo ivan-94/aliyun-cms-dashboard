@@ -118,6 +118,6 @@ chart.display
 chart.action
 ```
 
-The important chart internals, especially `search`, `display`, and `action`, are public `object` or SDK `map` fields. Treat public metadata as top-level evidence, not as a strict local schema for Pro chart internals.
+The important chart internals, especially `search`, `display`, and `action`, are public `object` or SDK `map` fields. Treat public metadata as top-level evidence, not as a strict local contract for Pro chart internals.
 
-Use this skill's bundled subset schema in `schemas/sls-dashboard-subset.schema.json` for local validation.
+Use `references/chart-shape-registry.json` for observed chart shape facts and `scripts/validate_sls_dashboard.py` for local validation.

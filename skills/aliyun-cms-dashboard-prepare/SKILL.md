@@ -43,7 +43,7 @@ outputs(
         output("probe_results", type=Text, description="查询、时间窗、结果数量、样本、warning 和 keep/drop/needs-review 决策。"),
     ],
     optional=[
-        output("source_mapping", type=Text, description="Grafana import uid、CMS Prometheus instance id、converted source id 等映射。"),
+        output("source_mapping", type=Text, description="CMS Prometheus instance id、SLS project/logstore、dashboard datasource uid 等映射。"),
         output("metric_candidates", type=Text, description="候选 metric、label、series 和取舍原因。"),
     ],
 )
@@ -154,7 +154,7 @@ quality_bar(
     ],
     must_not=[
         "不要把未探测过的指标作为正式推荐。",
-        "不要把 Grafana import uid、CMS Prometheus instance id 和 converted source id 混为一个字段。",
+        "不要把 CMS Prometheus instance id、SLS project/logstore 和 dashboard datasource uid 混为一个字段。",
         "不要依赖浏览器内部接口作为主发现路径。",
     ],
 )
