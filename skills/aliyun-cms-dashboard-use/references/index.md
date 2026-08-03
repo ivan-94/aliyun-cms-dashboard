@@ -1,6 +1,6 @@
 # SLS Chart References Index
 
-Source: Alibaba Cloud SLS statistical charts documentation, checked on 2026-06-24. API type observations were collected through console-created dashboard charts and SLS `GetDashboard` read-back on 2026-07-08.
+Source: Alibaba Cloud SLS statistical charts documentation, checked on 2026-06-24. API type observations were collected through console-created dashboard charts and SLS `GetDashboard` read-back on 2026-07-08. The CMS/Grafana-compatible `bargauge` shape was additionally confirmed through SLS `GetDashboard` read-back on 2026-08-03.
 
 Use this index when choosing or implementing an SLS dashboard chart. The local pages are navigation and design notes, not an official JSON schema. For exact console options, open the linked official document.
 

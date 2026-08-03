@@ -166,6 +166,20 @@
       ]
     },
     {
+      "chartRef": "bar-gauge-cms-grafana",
+      "apiType": "bargauge",
+      "queryShape": "builtinRandomTimeLine",
+      "displayKeys": [
+        "displayName",
+        "height",
+        "options",
+        "panels",
+        "width",
+        "xPos",
+        "yPos"
+      ]
+    },
+    {
       "chartRef": "pie",
       "apiType": "piepro",
       "queryShape": "builtinRandomTimeLine",

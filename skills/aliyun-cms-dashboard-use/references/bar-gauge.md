@@ -23,14 +23,23 @@ Official doc: https://help.aliyun.com/zh/sls/bar-gauge/
 
 ## JSON/API Notes
 
-- Observed API type: `burgauge`.
+- Observed SLS native API type: `burgauge`.
 - Observed through Chrome UI chart picker item `计量图Pro`, then SLS `GetDashboard` read-back.
 - Observed query source: console builtin random sample query (`datasource: "builtin"`, `type: "random_time_line"`).
 - The console default read-back type is `burgauge`.
+- Observed CMS/Grafana-compatible API type: `bargauge`.
+- `bargauge` was confirmed through SLS `GetDashboard` read-back of
+  `ai-service-stage1-basic-resource` on 2026-08-03; its display shell uses
+  `options` and `panels` rather than the SLS native `burGauge*` option family.
+- Keep `burgauge` and `bargauge` as separate registry entries; do not rewrite one
+  to the other without matching the dashboard's display and query shape.
 
 ## Registry Entry
 
-- Machine-readable shape: [chart-shape-registry.json](chart-shape-registry.json), `chartRef: "bar-gauge"`.
+- Machine-readable native shape: [chart-shape-registry.json](chart-shape-registry.json),
+  `chartRef: "bar-gauge"`.
+- Machine-readable CMS/Grafana-compatible shape: the same registry,
+  `chartRef: "bar-gauge-cms-grafana"`.
 
 ## TypeScript Shape
 
